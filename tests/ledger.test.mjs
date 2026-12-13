@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-import {applyOperation,invoiceTotals,personTotals,splitCents,reconcileFinancing,validateState} from '../lib/ledger.mjs';import {parseNubankLines} from '../lib/importer.mjs';
+import {applyOperation,invoiceTotals,personTotals,splitCents,reconcileFinancing,validateState,inheritAllInstallments} from '../lib/ledger.mjs';import {parseNubankLines} from '../lib/importer.mjs';
 const initial=()=>({schema:2,people:[{id:'a',name:'A'},{id:'b',name:'B'}],cards:[],invoices:[{id:'i',month:'2026-10',officialCents:10000,carryCents:0,transactions:[{id:'p',name:'Compra',date:'2026-09-10',amountCents:12000,allocations:[{personId:'a',amountCents:12000}]},{id:'r',name:'Estorno',date:'2026-09-15',amountCents:-2000,allocations:[{personId:'a',amountCents:-2000}]}]}]});
 test('moving a refund redistributes one discount without changing the invoice',()=>{const before=initial(),after=applyOperation(before,{type:'allocate',invoiceId:'i',transactionId:'r',allocations:[{personId:'b',amountCents:-2000}]});assert.equal(invoiceTotals(before.invoices[0]).calculated,10000);assert.equal(invoiceTotals(after.invoices[0]).calculated,10000);assert.equal(personTotals(after.invoices[0],after.people)[0].total,12000);assert.equal(personTotals(after.invoices[0],after.people)[1].total,-2000);assert.equal(before.invoices[0].transactions[1].allocations[0].personId,'a')});
 test('split includes every cent, for positive and negative amounts',()=>{assert.equal(splitCents(100,['a','b','c']).reduce((s,a)=>s+a.amountCents,0),100);assert.equal(splitCents(-100,['a','b','c']).reduce((s,a)=>s+a.amountCents,0),-100)});
@@ -10,3 +10,25 @@ test('migrated data is valid and exposes the one-cent difference instead of fabr
 test('previous balance can be assigned without adding it twice',()=>{const s=initial();s.invoices[0].carryCents=1000;s.invoices[0].officialCents=11000;const result=applyOperation(s,{type:'allocate',invoiceId:'i',transactionId:'__carry',allocations:[{personId:'b',amountCents:1000}]});assert.equal(invoiceTotals(result.invoices[0]).calculated,11000);assert.equal(invoiceTotals(result.invoices[0]).allocated,11000)});
 test('closing requires reconciliation, complete distribution and checked entries; reopening restores editing',()=>{const s=initial();for(const t of s.invoices[0].transactions)t.processed=true;const closed=applyOperation(s,{type:'close',invoiceId:'i',at:'2026-10-14T00:00:00Z'});assert.equal(closed.invoices[0].closed,true);assert.throws(()=>applyOperation(closed,{type:'allocate',invoiceId:'i',transactionId:'p',allocations:[{personId:'b',amountCents:12000}]}));const opened=applyOperation(closed,{type:'reopen',invoiceId:'i',at:'2026-10-14T00:01:00Z'});assert.equal(opened.invoices[0].closed,false);assert.equal(applyOperation(opened,{type:'allocate',invoiceId:'i',transactionId:'p',allocations:[{personId:'b',amountCents:12000}]}).invoices[0].transactions[0].allocations[0].personId,'b')});
 test('opposite unassigned amounts cannot hide pending entries at closing',()=>{const s=initial();s.invoices[0].transactions.push({id:'u1',name:'Não direcionada',amountCents:1000,allocations:[],processed:false},{id:'u2',name:'Estorno não direcionado',amountCents:-1000,allocations:[],processed:false});assert.equal(invoiceTotals(s.invoices[0]).difference,0);assert.throws(()=>applyOperation(s,{type:'close',invoiceId:'i'}));const diff=initial();diff.invoices[0].officialCents++;assert.throws(()=>applyOperation(diff,{type:'close',invoiceId:'i'}))});
+
+test('recovers previously registered split on an already imported invoice without marking it reviewed',()=>{
+ const s={schema:2,people:[{id:'a',name:'A'},{id:'b',name:'B'}],cards:[{id:'card',last4:'1234',ownerPersonId:'a'}],invoices:[
+ {id:'old',month:'2026-10',officialCents:10000,carryCents:0,closed:true,transactions:[{id:'old-tx',name:'Loja XYZ - Parcela 1/4',amountCents:10000,installment:1,totalInstallments:4,cardId:'card',allocations:[{personId:'a',amountCents:6000},{personId:'b',amountCents:4000}],processed:true}]},
+ {id:'next',month:'2026-11',officialCents:10000,carryCents:0,transactions:[{id:'new-tx',name:'Loja XYZ - Parcela 2/4',amountCents:10000,installment:2,totalInstallments:4,cardId:'card',allocations:[{personId:'a',amountCents:10000}],processed:false}]}]};
+ const result=applyOperation(s,{type:'inherit-installments'}),tx=result.invoices[1].transactions[0];
+ assert.deepEqual(tx.allocations,[{personId:'a',amountCents:6000},{personId:'b',amountCents:4000}]);
+ assert.equal(tx.processed,false);assert.equal(tx.inheritedFrom.invoiceMonth,'2026-10');
+ assert.deepEqual(s.invoices[1].transactions[0].allocations,[{personId:'a',amountCents:10000}]);
+ assert.deepEqual(applyOperation(result,{type:'inherit-installments'}),result);
+});
+test('preserves explicit rateios and does not guess on ambiguous previous purchases',()=>{
+ const prev={name:'Loja - Parcela 1/3',amountCents:3000,installment:1,totalInstallments:3,cardId:'c',allocations:[{personId:'a',amountCents:3000}]};
+ const s={schema:2,people:[{id:'a',name:'A'},{id:'b',name:'B'}],cards:[{id:'c',last4:'4321',ownerPersonId:'a'}],invoices:[
+ {id:'i1',month:'2026-10',officialCents:6000,carryCents:0,transactions:[{...prev,id:'p1'},{...prev,id:'p2'}]},
+ {id:'i2',month:'2026-11',officialCents:6000,carryCents:0,transactions:[
+ {id:'x',name:'Loja - Parcela 2/3',amountCents:3000,installment:2,totalInstallments:3,cardId:'c',allocations:[],processed:false},
+ {id:'y',name:'Loja - Parcela 2/3',amountCents:3000,installment:2,totalInstallments:3,cardId:'c',allocations:[{personId:'b',amountCents:3000}],manual:true}]}]};
+ const r=inheritAllInstallments(structuredClone(s));
+ assert.deepEqual(r.invoices[1].transactions[0].allocations,[]);
+ assert.deepEqual(r.invoices[1].transactions[1].allocations,[{personId:'b',amountCents:3000}]);
+});
