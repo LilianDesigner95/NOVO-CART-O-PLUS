@@ -60,3 +60,8 @@ test('bank prepayment splits with existing allocations and never guesses missing
  const unknown=structuredClone(result);unknown.invoices[0].transactions[0].allocations=[];
  assert.equal(paymentBalance(unknown.invoices[0],'a').bankPaid,0);
 });
+
+test('prepayment cannot double count a purchase that already has a linked refund',()=>{
+ const s=seed();s.invoices[0].transactions[1].refundPurchaseId='p';s.invoices[0].transactions[1].refundPurchaseInvoiceId='i';
+ assert.throws(()=>applyOperation(s,{type:'record-prepayment',invoiceId:'i',prepayment:{id:'double',transactionIds:['p'],amountCents:10000,date:'2026-12-02'}}),/estorno vinculado/);
+});
