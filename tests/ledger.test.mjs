@@ -67,3 +67,13 @@ test('repair a uniquely identified misread FIFA charge without fabricating bank 
  assert.deepEqual(s.invoices[0].transactions[0].allocations,[{personId:'l',amountCents:-16600}]);
  assert.throws(()=>applyOperation(fixed,{type:'repair-december-fifa',invoiceId:'i'}));
 });
+
+test('PDF preserves bank payment as pending identification without double counting it as a transaction',()=>{
+ const lines=['FATURA 16 JAN 2027','RESUMO DA FATURA ATUAL','Fatura anterior R$ 500,00','Pagamento recebido −R$ 500,00','Total a pagar R$ 114,00','TRANSAÇÕES DE 09 DEZ A 09 JAN','02 JAN Compra R$ 114,00','03 JAN Pagamento em 03 JAN −R$ 114,00'];
+ const parsed=parseNubankLines(lines);
+ assert.equal(parsed.transactions.length,1);
+ assert.equal(parsed.transactions[0].amountCents,11400);
+ assert.equal(parsed.bankPayments.length,1);
+ assert.equal(parsed.bankPayments[0].amountCents,11400);
+ assert.equal(invoiceTotals(parsed).difference,0);
+});
