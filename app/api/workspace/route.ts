@@ -5,7 +5,7 @@ import {applyOperation,validateState} from '../../../lib/ledger.mjs';
 export const dynamic='force-dynamic';
 const stateShape=z.object({schema:z.literal(2),people:z.array(z.unknown()).max(10000),cards:z.array(z.unknown()).max(10000),invoices:z.array(z.unknown()).max(10000)}).passthrough();
 const operationSchema=z.object({
- type:z.enum(['link-refund','reconcile-refunds','close','reopen','allocate','process','person','card','link-card','restore','import','import-registrations','associate-card-owners','inherit-installments','invoice-settings','payment','void-payment','review-alert','undo-edit']),
+ type:z.enum(['link-refund','reconcile-refunds','close','reopen','allocate','process','person','card','link-card','restore','import','import-registrations','associate-card-owners','inherit-installments','invoice-settings','payment','void-payment','record-prepayment','void-prepayment','review-alert','undo-edit']),
  invoiceId:z.string().optional(),
  transactionId:z.string().optional(),
  at:z.string().optional(),
@@ -18,7 +18,7 @@ const operationSchema=z.object({
  if(op.type==='restore'&&!op.state)ctx.addIssue({code:'custom',message:'Backup inválido.',path:['state']});
  if(op.type==='import'&&!op.invoice)ctx.addIssue({code:'custom',message:'Fatura inválida.',path:['invoice']});
 });
-const serverTimeTypes=new Set(['close','reopen','payment','void-payment','review-alert','undo-edit']);
+const serverTimeTypes=new Set(['close','reopen','payment','void-payment','record-prepayment','void-prepayment','review-alert','undo-edit']);
 
 const response=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 async function identity(){const user=await getChatGPTUser();if(!user)throw new Error('AUTH_REQUIRED');if(!env.DB)throw new Error('Banco indisponível.');return user.userId}
