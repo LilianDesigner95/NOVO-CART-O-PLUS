@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {applyOperation,invoiceTotals,validateState} from '../lib/ledger.mjs';
-import {paymentBalance,reviewAlerts,installmentForecast} from '../lib/finance-tools.mjs';
+import {paymentBalance,reviewAlerts,installmentForecast,prepaymentReconciliation} from '../lib/finance-tools.mjs';
 const at='2026-10-14T12:00:00Z';
 const seed=()=>({schema:2,people:[{id:'a',name:'Ana'},{id:'b',name:'Bia'}],cards:[],invoices:[{id:'i',month:'2026-12',officialCents:9000,carryCents:0,transactions:[{id:'p',name:'Loja',date:'2026-12-01',amountCents:10000,installment:2,totalInstallments:4,allocations:[{personId:'a',amountCents:10000}],processed:true},{id:'r',name:'Estorno',date:'2026-12-02',amountCents:-1000,allocations:[{personId:'a',amountCents:-1000}],processed:true}]}]});
 const pay=(s,value=4000)=>applyOperation(s,{type:'payment',invoiceId:'i',payment:{id:'pay',personId:'a',amountCents:value,date:'2026-12-03',method:'Pix'}});
@@ -9,3 +9,30 @@ test('undo restores allocation and processing, rejects a later edit, and works a
 test('alerts keep legitimate repeated rows and reviewing does not change amounts',()=>{const s=seed();s.invoices[0].transactions.push({...s.invoices[0].transactions[0],id:'copy'});const alerts=reviewAlerts(s.invoices[0],s);assert.equal(alerts.filter(a=>a.kind==='duplicate').length,1);assert.equal(alerts.filter(a=>a.kind==='refund').length,1);const next=applyOperation(s,{type:'review-alert',invoiceId:'i',alertId:alerts[0].id,at});assert.equal(next.invoices[0].transactions.length,3);assert.equal(invoiceTotals(next.invoices[0]).calculated,19000);assert.ok(reviewAlerts(next.invoices[0],next)[0].reviewed);});
 test('forecast rolls into next year and preserves two identical legitimate installments',()=>{const s=seed();s.invoices[0].transactions.push({...s.invoices[0].transactions[0],id:'copy'});const f=installmentForecast(s.invoices[0]);assert.deepEqual(f.map(m=>m.month),['2027-01','2027-02']);assert.equal(f[0].total,20000);assert.equal(f[0].rows[0].installment,3);assert.equal(f[1].rows[0].installment,4);assert.equal(s.invoices[0].transactions[0].installment,2);});
 test('closing snapshots survive names, reallocation and reclosure; receipts remain possible while closed',()=>{let s=applyOperation(seed(),{type:'close',invoiceId:'i',at});s=pay(s);assert.equal(paymentBalance(s.invoices[0],'a').due,5000);s=applyOperation(s,{type:'reopen',invoiceId:'i',at});s=applyOperation(s,{type:'person',person:{id:'a',name:'Novo nome'}});s=applyOperation(s,{type:'allocate',invoiceId:'i',transactionId:'p',allocations:[{personId:'b',amountCents:10000}],editId:'edit',at});assert.equal(s.invoices[0].closings[0].people[0].name,'Ana');assert.equal(s.invoices[0].closings[0].people[0].total,9000);s=applyOperation(s,{type:'process',invoiceId:'i',transactionId:'p',value:true});s=applyOperation(s,{type:'close',invoiceId:'i',at:'2026-10-14T13:00:00Z'});assert.equal(s.invoices[0].closings.length,2);assert.equal(s.invoices[0].closings[1].people[1].total,10000);assert.throws(()=>applyOperation(s,{type:'undo-edit',invoiceId:'i',editId:'edit',at}));});
+
+test('one bank prepayment can cover two identical purchases without changing invoice totals or person receipts',()=>{
+ const s=seed();s.invoices[0].transactions=[
+ {id:'fb1',name:'Facebook',date:'2026-12-01',amountCents:11400,allocations:[{personId:'a',amountCents:11400}],processed:true},
+ {id:'fb2',name:'Facebook',date:'2026-12-02',amountCents:11400,allocations:[{personId:'a',amountCents:11400}],processed:true},
+ {id:'bank',name:'Antecipação no banco',date:'2026-12-03',amountCents:-23264,allocations:[],processed:false}];
+ s.invoices[0].officialCents=-464;
+ const entry={id:'early1',transactionIds:['fb1','fb2'],amountCents:22800,bankCents:23264,date:'2026-12-03',note:'Facebook'};
+ const before=invoiceTotals(s.invoices[0]).calculated;
+ const next=applyOperation(s,{type:'record-prepayment',invoiceId:'i',prepayment:entry});
+ assert.equal(invoiceTotals(next.invoices[0]).calculated,before);
+ assert.equal(next.invoices[0].transactions.length,3);
+ assert.deepEqual(next.invoices[0].transactions,s.invoices[0].transactions);
+ assert.equal(next.invoices[0].payments?.length||0,0);
+ assert.deepEqual(prepaymentReconciliation(next.invoices[0],entry),{purchasesCents:22800,bankCents:23264,differenceCents:464});
+ assert.throws(()=>applyOperation(next,{type:'record-prepayment',invoiceId:'i',prepayment:{...entry,id:'early2'}}),/já está vinculada/);
+ const canceled=applyOperation(next,{type:'void-prepayment',invoiceId:'i',prepaymentId:'early1',at:'2026-12-04T00:00:00Z'});
+ assert.equal(canceled.invoices[0].prepayments[0].voidedAt,'2026-12-04T00:00:00Z');
+ assert.equal(invoiceTotals(canceled.invoices[0]).calculated,before);
+});
+test('prepayment refuses mismatched totals, nonexistent purchases and duplicate transaction IDs',()=>{
+ const s=seed();const entry={id:'pre',transactionIds:['p'],amountCents:10000,date:'2026-12-03'};
+ assert.doesNotThrow(()=>applyOperation(s,{type:'record-prepayment',invoiceId:'i',prepayment:entry}));
+ for(const bad of [{...entry,amountCents:9999},{...entry,transactionIds:['p','p']},{...entry,transactionIds:['absent']}]){
+ assert.throws(()=>applyOperation(s,{type:'record-prepayment',invoiceId:'i',prepayment:bad}));
+ }
+});
