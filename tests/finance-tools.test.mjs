@@ -65,3 +65,13 @@ test('prepayment cannot double count a purchase that already has a linked refund
  const s=seed();s.invoices[0].transactions[1].refundPurchaseId='p';s.invoices[0].transactions[1].refundPurchaseInvoiceId='i';
  assert.throws(()=>applyOperation(s,{type:'record-prepayment',invoiceId:'i',prepayment:{id:'double',transactionIds:['p'],amountCents:10000,date:'2026-12-02'}}),/estorno vinculado/);
 });
+
+test('imported bank prepayment asks which purchase and rejects any mismatched or repeated link',()=>{
+ const s=seed();s.invoices[0].bankPayments=[{id:'bank',date:'2026-12-03',amountCents:10000,description:'Pagamento em 03 DEZ'}];s.invoices[0].officialCents=9000;
+ const valid={id:'linked',transactionIds:['p'],amountCents:10000,date:'2026-12-03',bankPaymentId:'bank'};
+ const paid=applyOperation(s,{type:'record-prepayment',invoiceId:'i',prepayment:valid});
+ assert.equal(paymentBalance(paid.invoices[0],'a').bankPaid,10000);
+ assert.equal(invoiceTotals(paid.invoices[0]).calculated,invoiceTotals(s.invoices[0]).calculated);
+ assert.throws(()=>applyOperation(s,{type:'record-prepayment',invoiceId:'i',prepayment:{...valid,amountCents:9999}}),/não confere|corresponder/);
+ assert.throws(()=>applyOperation(paid,{type:'record-prepayment',invoiceId:'i',prepayment:{...valid,id:'again'}}),/já está vinculada|já foi identificado/);
+});
