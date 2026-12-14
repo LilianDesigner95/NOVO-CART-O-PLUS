@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {reconcileRefunds,linkRefund,refundInfo,refundCandidates,refundReviewQueue} from '../lib/refunds.mjs';
+import {reconcileRefunds,linkRefund,refundInfo,refundCandidates,refundReviewQueue,creditsForPurchase} from '../lib/refunds.mjs';
 import {invoiceTotals,invoiceReview,applyOperation} from '../lib/ledger.mjs';
 const row=(id,amountCents,name='Uber - NuPay',date='2026-09-19',allocations=[])=>({id,name,date,amountCents,channel:'nupay',allocations,processed:false});
 const state=rows=>({schema:2,people:[{id:'a',name:'Ana'},{id:'b',name:'Bia'}],cards:[],invoices:[{id:'i',month:'2026-10',officialCents:rows.reduce((s,t)=>s+t.amountCents,0),carryCents:0,transactions:rows}]});
@@ -26,5 +26,22 @@ test('finder skips financing and bank carry, suggests only ordinary refund, and 
  const linked=linkRefund(s,{invoiceId:'i',transactionId:'r',purchaseInvoiceId:'i',purchaseId:'p'});
  assert.equal(linked.invoices[0].transactions.find(t=>t.id==='r').allocations.reduce((sum,a)=>sum+a.amountCents,0),-2500);
  assert.equal(refundReviewQueue(linked,linked.invoices[0]).length,0);
+ assert.equal(invoiceTotals(linked.invoices[0]).calculated,invoiceTotals(s.invoices[0]).calculated);
+});
+
+test('purchase-side refund search excludes prepayments and financing credits',()=>{
+ const s=state([
+ row('purchase',11400,'Facebk *Vendor','2026-11-14',[{personId:'a',amountCents:11400}]),
+ row('another',11400,'Facebk *Other','2026-11-17',[{personId:'a',amountCents:11400}]),
+ row('unrelated',-11400,'Estorno de Outra loja','2026-11-19'),
+ row('refund',-11400,'Estorno de Facebk *Vendor','2026-11-19'),
+ row('financing',-11400,'Crédito de parcelamento de compra','2026-11-19')
+ ]);
+ s.invoices[0].prepayments=[{id:'advance',transactionIds:['purchase','another'],amountCents:22800,date:'2026-11-19'}];
+ const possible=creditsForPurchase(s,s.invoices[0],s.invoices[0].transactions[0]);
+ assert.deepEqual(possible.map(p=>p.credit.id),['refund']);
+ assert.equal(possible[0].sameCard,true);
+ const linked=linkRefund(s,{type:'link-refund',invoiceId:'i',transactionId:'refund',purchaseInvoiceId:'i',purchaseId:'purchase'});
+ assert.equal(creditsForPurchase(linked,linked.invoices[0],linked.invoices[0].transactions[0]).length,0);
  assert.equal(invoiceTotals(linked.invoices[0]).calculated,invoiceTotals(s.invoices[0]).calculated);
 });
