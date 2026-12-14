@@ -36,3 +36,27 @@ test('prepayment refuses mismatched totals, nonexistent purchases and duplicate 
  assert.throws(()=>applyOperation(s,{type:'record-prepayment',invoiceId:'i',prepayment:bad}));
  }
 });
+
+test('bank prepayment reduces person outstanding only once, not bank official total',()=>{
+ const s=seed();s.invoices[0].transactions=[
+ {id:'fb1',name:'Facebook',date:'2026-11-14',amountCents:11400,allocations:[{personId:'a',amountCents:11400}],processed:true},
+ {id:'fb2',name:'Facebook',date:'2026-11-17',amountCents:11400,allocations:[{personId:'a',amountCents:11400}],processed:true}];s.invoices[0].officialCents=22800;
+ const before=invoiceTotals(s.invoices[0]).calculated;
+ const linked=applyOperation(s,{type:'record-prepayment',invoiceId:'i',prepayment:{id:'fbpaid',transactionIds:['fb1','fb2'],amountCents:22800,date:'2026-11-19'}});
+ assert.equal(paymentBalance(linked.invoices[0],'a').total,22800);
+ assert.equal(paymentBalance(linked.invoices[0],'a').bankPaid,22800);
+ assert.equal(paymentBalance(linked.invoices[0],'a').due,0);
+ assert.equal(paymentBalance(linked.invoices[0],'b').bankPaid,0);
+ assert.equal(invoiceTotals(linked.invoices[0]).calculated,before);
+ assert.equal(linked.invoices[0].payments?.length||0,0);
+ const canceled=applyOperation(linked,{type:'void-prepayment',invoiceId:'i',prepaymentId:'fbpaid',at});
+ assert.equal(paymentBalance(canceled.invoices[0],'a').due,22800);
+});
+test('bank prepayment splits with existing allocations and never guesses missing ones',()=>{
+ const s=seed();s.invoices[0].transactions=[{id:'f',name:'Compra partilhada',date:'2026-12-01',amountCents:10000,allocations:[{personId:'a',amountCents:6000},{personId:'b',amountCents:4000}]}];s.invoices[0].officialCents=10000;
+ const result=applyOperation(s,{type:'record-prepayment',invoiceId:'i',prepayment:{id:'pre',transactionIds:['f'],amountCents:10000,date:'2026-12-02'}});
+ assert.equal(paymentBalance(result.invoices[0],'a').bankPaid,6000);
+ assert.equal(paymentBalance(result.invoices[0],'b').bankPaid,4000);
+ const unknown=structuredClone(result);unknown.invoices[0].transactions[0].allocations=[];
+ assert.equal(paymentBalance(unknown.invoices[0],'a').bankPaid,0);
+});
