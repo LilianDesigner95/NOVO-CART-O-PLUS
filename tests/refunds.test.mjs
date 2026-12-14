@@ -45,3 +45,19 @@ test('purchase-side refund search excludes prepayments and financing credits',()
  assert.equal(creditsForPurchase(linked,linked.invoices[0],linked.invoices[0].transactions[0]).length,0);
  assert.equal(invoiceTotals(linked.invoices[0]).calculated,invoiceTotals(s.invoices[0]).calculated);
 });
+
+test('confirmed purchase-side refund transfers discount to its original owner without changing the bank total',()=>{
+ const s=state([row('p',10000,'Loja','2026-09-01',[{personId:'a',amountCents:6000},{personId:'b',amountCents:4000}]),row('c',-4000,'Estorno de Loja','2026-09-05',[{personId:'b',amountCents:-4000}])]);
+ const before=invoiceTotals(s.invoices[0]).calculated;
+ const next=linkRefund(s,{type:'link-refund',invoiceId:'i',transactionId:'c',purchaseInvoiceId:'i',purchaseId:'p',applyPurchaseAllocation:true});
+ const credit=next.invoices[0].transactions[1];
+ assert.deepEqual(credit.allocations,[{personId:'a',amountCents:-2400},{personId:'b',amountCents:-1600}]);
+ assert.equal(invoiceTotals(next.invoices[0]).calculated,before);
+ assert.equal(credit.processed,false);
+ assert.deepEqual(s.invoices[0].transactions[1].allocations,[{personId:'b',amountCents:-4000}]);
+});
+test('confirmed purchase-side refund refuses double benefit with an existing advance',()=>{
+ const s=state([row('p',10000,'Loja','2026-09-01',[{personId:'a',amountCents:10000}]),row('c',-10000,'Estorno de Loja','2026-09-05')]);
+ s.invoices[0].prepayments=[{id:'paid',transactionIds:['p'],amountCents:10000,date:'2026-09-03'}];
+ assert.throws(()=>linkRefund(s,{invoiceId:'i',transactionId:'c',purchaseInvoiceId:'i',purchaseId:'p',applyPurchaseAllocation:true}),/antecipado/);
+});
