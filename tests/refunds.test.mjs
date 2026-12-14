@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {reconcileRefunds,linkRefund,refundInfo,refundCandidates} from '../lib/refunds.mjs';
+import {reconcileRefunds,linkRefund,refundInfo,refundCandidates,refundReviewQueue} from '../lib/refunds.mjs';
 import {invoiceTotals,invoiceReview,applyOperation} from '../lib/ledger.mjs';
 const row=(id,amountCents,name='Uber - NuPay',date='2026-09-19',allocations=[])=>({id,name,date,amountCents,channel:'nupay',allocations,processed:false});
 const state=rows=>({schema:2,people:[{id:'a',name:'Ana'},{id:'b',name:'Bia'}],cards:[],invoices:[{id:'i',month:'2026-10',officialCents:rows.reduce((s,t)=>s+t.amountCents,0),carryCents:0,transactions:rows}]});
@@ -8,3 +8,23 @@ test('equal date/value alone cannot cancel a different merchant or card',()=>{as
 test('ambiguous repeated charges stay available for review; a free zero-net pair may settle without changing manual allocations',()=>{const s=state([row('p1',1611),row('p2',1611),row('c',-1611,'Estorno de Uber - NuPay')]);assert.ok(!reconcileRefunds(s).invoices[0].transactions[0].refundSettled);const mixed=state([row('p1',1611,undefined,undefined,[{personId:'a',amountCents:1611}]),row('c1',-1611,'Estorno de Uber - NuPay',undefined,[{personId:'b',amountCents:-1611}]),row('p2',1611),row('c2',-1611,'Estorno de Uber - NuPay')]);const n=reconcileRefunds(mixed);assert.equal(n.invoices[0].transactions[2].refundSettled,true);assert.equal(n.invoices[0].transactions[3].refundPurchaseId,'p2');assert.deepEqual(n.invoices[0].transactions[1].allocations,mixed.invoices[0].transactions[1].allocations);});
 test('partial and later refunds are suggested, linked on review and never deducted twice',()=>{const s=state([row('p',10001,'Loja','2026-09-01',[{personId:'a',amountCents:5001},{personId:'b',amountCents:5000}]),row('c',-3000,'Estorno de Loja','2026-09-05')]);assert.equal(refundCandidates(s,s.invoices[0],s.invoices[0].transactions[1]).length,1);assert.ok(!reconcileRefunds(s).invoices[0].transactions[1].refundPurchaseId);const n=linkRefund(s,{invoiceId:'i',transactionId:'c',purchaseInvoiceId:'i',purchaseId:'p'});assert.equal(refundInfo(n,n.invoices[0],n.invoices[0].transactions[0]).remaining,7001);assert.equal(n.invoices[0].transactions[1].allocations.reduce((sum,a)=>sum+a.amountCents,0),-3000);assert.equal(invoiceTotals(n.invoices[0]).calculated,7001);const processed=applyOperation(n,{type:'process',invoiceId:'i',transactionId:'c',value:true});assert.equal(processed.invoices[0].transactions[1].processed,true);assert.deepEqual(reconcileRefunds(processed),processed);});
 test('multiple partial refunds cannot exceed the original; closed invoices keep their saved state',()=>{let s=state([row('p',10000,'Loja'),row('c1',-6000,'Estorno de Loja'),row('c2',-5000,'Estorno de Loja')]);s=linkRefund(s,{invoiceId:'i',transactionId:'c1',purchaseInvoiceId:'i',purchaseId:'p'});assert.throws(()=>linkRefund(s,{invoiceId:'i',transactionId:'c2',purchaseInvoiceId:'i',purchaseId:'p'}));s.invoices[0].closed=true;assert.deepEqual(reconcileRefunds(s),s);});
+
+test('finder skips financing and bank carry, suggests only ordinary refund, and keeps bank totals',()=>{
+ const s=state([
+ row('o',16600,'Fifabr -','2026-12-02'),
+ row('c',-16600,'Crédito de parcelamento de compra','2026-12-07'),
+ row('carryplus',1,'Saldo restante da fatura anterior','2026-11-16'),
+ row('carryminus',-1,'Saldo restante da fatura anterior','2026-11-16'),
+ row('p',5000,'Loja','2026-11-17',[{personId:'a',amountCents:3000},{personId:'b',amountCents:2000}]),
+ row('r',-2500,'Estorno de Loja','2026-11-20')
+ ]);
+ s.invoices[0].month='2026-12';
+ const queue=refundReviewQueue(s,s.invoices[0]);
+ assert.deepEqual(queue.map(q=>q.credit.id),['r']);
+ assert.equal(queue[0].kind,'suggestion');
+ assert.equal(queue[0].suggested.transaction.id,'p');
+ const linked=linkRefund(s,{invoiceId:'i',transactionId:'r',purchaseInvoiceId:'i',purchaseId:'p'});
+ assert.equal(linked.invoices[0].transactions.find(t=>t.id==='r').allocations.reduce((sum,a)=>sum+a.amountCents,0),-2500);
+ assert.equal(refundReviewQueue(linked,linked.invoices[0]).length,0);
+ assert.equal(invoiceTotals(linked.invoices[0]).calculated,invoiceTotals(s.invoices[0]).calculated);
+});
