@@ -5,7 +5,7 @@ import {applyOperation,validateState} from '../../../lib/ledger.mjs';
 export const dynamic='force-dynamic';
 const stateShape=z.object({schema:z.literal(2),people:z.array(z.unknown()).max(10000),cards:z.array(z.unknown()).max(10000),invoices:z.array(z.unknown()).max(10000)}).passthrough();
 const operationSchema=z.object({
- type:z.enum(['link-refund','reconcile-refunds','close','reopen','allocate','process','person','card','link-card','restore','import','import-registrations','associate-card-owners','inherit-installments','invoice-settings','payment','void-payment','record-prepayment','void-prepayment','review-alert','undo-edit','record-post-close-adjustment','void-post-close-adjustment']),
+ type:z.enum(['link-refund','reconcile-refunds','close','reopen','allocate','process','person','card','link-card','restore','import','import-registrations','associate-card-owners','inherit-installments','invoice-settings','payment','void-payment','record-prepayment','void-prepayment','review-alert','undo-edit','record-post-close-adjustment','void-post-close-adjustment','repair-december-fifa']),
  invoiceId:z.string().optional(),
  transactionId:z.string().optional(),
  at:z.string().optional(),
