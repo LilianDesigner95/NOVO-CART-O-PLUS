@@ -72,3 +72,14 @@ body{overflow-y:visible}
 
 /* Bank prepayments are reconciliation records, not double credits. */
 .prepayment-panel{margin-bottom:26px;padding:23px}.prepayment-panel .section-title{align-items:flex-start}.prepayment-entry{display:flex;gap:18px;align-items:center;justify-content:space-between;border-top:1px solid #ece8f4;padding:17px 0}.prepayment-entry>div{display:flex;flex-direction:column;gap:7px}.prepayment-entry b{font-size:14px}.prepayment-entry small{font-size:11px;color:#80798e;line-height:1.5}.prepayment-entry small.amber-text{color:#a36b1f;font-weight:650}.prepayment-select{display:grid;gap:10px;border:1px solid #e8e3ef;padding:14px;border-radius:13px;max-height:260px;overflow:auto}.prepayment-select>b{font-size:13px}.prepayment-select>small{font-size:11px;color:#888094}.prepayment-select label{display:flex;gap:10px;align-items:center;font-size:12px;padding:9px;background:#f8f7fb;border-radius:9px}.prepayment-select label span{flex:1}.prepayment-select label span small{display:block;color:#8e8998;margin-top:3px}.prepayment-select label strong{font-variant-numeric:tabular-nums}.prepayment-select input{width:17px;height:17px}.prepayment-math{display:flex;justify-content:space-between;gap:12px;padding:12px 15px;border-radius:10px;background:#f0ebf9;color:#584384;font-size:12px}.prepayment-math strong{font-size:15px}@media(max-width:700px){.prepayment-panel .section-title,.prepayment-entry{flex-direction:column;align-items:stretch}.prepayment-entry button{align-self:flex-start}}
+
+/* Última parcela identificada visualmente sem alterar os dados da fatura. */
+.transaction.last-installment,.transaction.last-installment.high,.transaction.last-installment.split-transaction{background:#f0faf5;border:1px solid #b4ddc5;border-left:4px solid #29966a;box-shadow:0 5px 18px rgba(28,113,79,.07)}
+.transaction.last-installment .tx-icon{background:#d9f1e3;color:#23845e}
+.transaction.last-installment .tx-description h3{color:#195f43}
+.transaction.last-installment .tx-value strong{color:#1a7551}
+.last-installment-tag{display:inline-flex;align-items:center;background:#d3f0df!important;color:#176342!important;border:1px solid #a5d8b9;font-size:10px!important;font-weight:750;padding:5px 9px!important;border-radius:7px!important}
+.review-table tr.review-last-installment td{background:#f0faf5;border-top:1px solid #d9eddf;border-bottom:1px solid #d9eddf}
+.review-table tr.review-last-installment td:first-child{box-shadow:inset 4px 0 #29966a}
+.review-table tr.review-last-installment td:nth-child(2) small{color:#187448;font-weight:750}
+@media(max-width:700px){.review-table tr.review-last-installment{border-left:4px solid #29966a;background:#f0faf5}}
