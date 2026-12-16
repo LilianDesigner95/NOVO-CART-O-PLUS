@@ -88,3 +88,9 @@ body{overflow-y:visible}
 .transaction.last-installment{outline:2px solid #68bf8b;outline-offset:-2px!important;background:#e5f7ec!important}
 .transaction.last-installment .last-installment-tag{background:#20744d!important;color:#fff!important;border-color:#20744d!important;font-weight:800!important;font-size:11px!important}
 .review-table tr.review-last-installment td{background:#e5f7ec!important}
+
+/* Last-installment filter and on-page diagnostic counter. */
+.last-installment-hint{display:flex;align-items:center;gap:11px;border:1px solid #a9dabd;border-radius:12px;background:#ecfaf1;color:#256346;padding:13px 16px;margin-bottom:12px;font-size:12px;line-height:1.5}
+.last-installment-hint b{font-weight:750}.last-installment-hint-dot{display:block;flex:none;background:#289565;border:4px solid #caeddb;border-radius:100%;height:17px;width:17px}
+.filter-tabs button.active:has(+button){font-weight:650}
+.filter-tabs button.active{white-space:nowrap}
