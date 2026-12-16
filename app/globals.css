@@ -83,3 +83,8 @@ body{overflow-y:visible}
 .review-table tr.review-last-installment td:first-child{box-shadow:inset 4px 0 #29966a}
 .review-table tr.review-last-installment td:nth-child(2) small{color:#187448;font-weight:750}
 @media(max-width:700px){.review-table tr.review-last-installment{border-left:4px solid #29966a;background:#f0faf5}}
+
+/* Keep the final installment visually obvious even on cards with other statuses. */
+.transaction.last-installment{outline:2px solid #68bf8b;outline-offset:-2px!important;background:#e5f7ec!important}
+.transaction.last-installment .last-installment-tag{background:#20744d!important;color:#fff!important;border-color:#20744d!important;font-weight:800!important;font-size:11px!important}
+.review-table tr.review-last-installment td{background:#e5f7ec!important}
